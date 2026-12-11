@@ -1,3 +1,40 @@
+# Project-specific ignores (the rest of this file is the GitHub Python template).
+# Copy .env.example to .env - never commit a real .env or any secret.
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+secrets/
+secrets.*
+
+# IDE / OS noise
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Runtime artifacts
+logs/
+*.log
+*.log.*
+*.zip
+
+# Tooling caches and local virtualenvs
+.venv/
+venv/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# ---- Python template (github.com/github/gitignore) ----
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -173,7 +210,7 @@ cython_debug/
 #  be found at https://github.com/github/gitignore/blob/main/Global/JetBrains.gitignore
 #  and can be added to the global gitignore or merged into this file.  For a more nuclear
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
-#.idea/
+.idea/
 
 # Abstra
 # Abstra is an AI-powered process automation framework.

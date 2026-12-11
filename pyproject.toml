@@ -1,0 +1,43 @@
+[tool.ruff]
+# Single lint/format configuration for all three services.
+target-version = "py312"
+line-length = 120
+extend-exclude = [
+    ".venv",
+    "migrations/versions",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "UP",  # pyupgrade
+    "S",   # flake8-bandit
+    "ASYNC", # flake8-async
+    "RUF", # ruff-specific rules
+]
+ignore = [
+    "S101",    # assert is the pytest idiom
+    "B008",    # FastAPI Depends()/Form() in defaults is required by the framework
+    "RUF001",  # Cyrillic letters in strings are intentional (Russian UI)
+    "RUF002",  # same, docstrings
+    "RUF003",  # same, comments
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = [
+    "S105",  # "password" literals in tests are fixtures, not secrets
+    "S106",
+    "S108",
+]
+"**/migrations/env.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["shared", "API", "DataBase", "configurations", "handlers", "routes", "auth", "api_client", "lexicon", "validation"]
+
+[tool.ruff.format]
+quote-style = "double"
