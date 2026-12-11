@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  IoT Butler banner (README header). Original artwork, Apache-2.0.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="bt bd">
+  <title id="bt">IoT Butler</title>
+  <desc id="bd">Project banner: an IoT Butler logo, the project name and a one-line description.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="0.55" stop-color="#111c33"/>
+      <stop offset="1" stop-color="#1e2a52"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4f46e5"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="roof" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="320" fill="url(#bg)"/>
+  <circle cx="1080" cy="40" r="180" fill="#4f46e5" opacity="0.14"/>
+  <circle cx="120" cy="300" r="150" fill="#22d3ee" opacity="0.10"/>
+
+  <!-- logo mark -->
+  <g transform="translate(80,60)">
+    <rect width="200" height="200" rx="44" fill="#0f172a" stroke="#2a3a63" stroke-width="2"/>
+    <path d="M100 34 L170 92 H30 Z" fill="url(#roof)"/>
+    <path d="M45 88 H155 V160 A8 8 0 0 1 147 168 H53 A8 8 0 0 1 45 160 Z" fill="#e8eefc"/>
+    <g stroke="#4f46e5" stroke-width="7" stroke-linecap="round" fill="none">
+      <path d="M100 124 L72 145"/>
+      <path d="M100 124 L128 145"/>
+      <path d="M100 124 L100 152"/>
+    </g>
+    <circle cx="100" cy="120" r="15" fill="#0ea5e9"/>
+    <circle cx="72" cy="147" r="9" fill="#4f46e5"/>
+    <circle cx="128" cy="147" r="9" fill="#4f46e5"/>
+    <circle cx="100" cy="155" r="9" fill="#4f46e5"/>
+  </g>
+
+  <text x="320" y="132" font-family="Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+        font-size="76" font-weight="700" fill="#f8fafc" letter-spacing="-1">IoT Butler</text>
+  <text x="322" y="182" font-family="Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+        font-size="27" fill="#a9b6d4">Telegram bot · REST API · admin panel for a smart home</text>
+  <rect x="322" y="208" width="300" height="6" rx="3" fill="url(#accent)"/>
+  <text x="322" y="256" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="20" fill="#7f8db3">FastAPI · SQLAlchemy · aiogram 3 · PostgreSQL 16 · Docker</text>
+</svg>

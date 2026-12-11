@@ -1,371 +1,279 @@
-# 🏠 Система управления умным домом (Smart Home Management System)
+# IoT Butler
+
+<img src="docs/branding/banner.png" alt="IoT Butler — Telegram bot, REST API and admin panel for a smart home" width="100%">
 
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)
-![Python](https://img.shields.io/badge/python-3.10+-green.svg)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-teal.svg)
-![Docker](https://img.shields.io/badge/docker-ready-blue.svg)
-![License](https://img.shields.io/badge/license-MIT-yellow.svg)
+[![CI](https://github.com/reneget/IoT_Butler/actions/workflows/ci.yml/badge.svg)](https://github.com/reneget/IoT_Butler/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB.svg)](https://www.python.org/)
+[![Docker](https://img.shields.io/badge/docker-compose-2496ED.svg)](docker-compose.yml)
 
-**Современная микросервисная архитектура для управления IoT-устройствами через Telegram-бота и веб-панель администратора**
+**Три сервиса для управления умным домом: Telegram-бот для жильцов, REST API для данных и веб-панель для администратора.**
 
-[📖 Документация](#документация) • [🚀 Быстрый старт](#быстрый-старт) • [🏗️ Архитектура](#архитектура) • [📦 Сервисы](#сервисы)
+[Быстрый старт](#быстрый-старт) · [Архитектура](#архитектура) · [Переменные окружения](#переменные-окружения) · [Разработка](#разработка)
 
 </div>
 
 ---
 
-## 📋 Содержание
+## Что это
 
-- [О проекте](#о-проекте)
-- [Основные возможности](#основные-возможности)
-- [Архитектура системы](#архитектура-системы)
-- [Технологический стек](#технологический-стек)
-- [Быстрый старт](#быстрый-старт)
-- [Сервисы](#сервисы)
-- [Разработка](#разработка)
-- [Документация](#документация)
+`IoT Butler` — учебно-практический проект: микросервисный стек, в котором
 
----
+- **Bot** (`aiogram 3`) регистрирует пользователя по Telegram-аккаунту, позволяет добавлять,
+  включать и удалять устройства и передаёт состояние во внешний контроллер;
+- **DataBase** (`FastAPI` + `SQLAlchemy 2`) хранит пользователей и устройства в PostgreSQL
+  и отдаёт их по REST;
+- **AdminPanel** (`FastAPI` + `Jinja2`) даёт администратору список пользователей и бан/разбан.
 
-## 🎯 О проекте
+Сервисы не знают друг о друге ничего, кроме HTTP-контракта: Bot и AdminPanel ходят в
+DataBase через общий клиент [`shared/api_client.py`](shared/api_client.py).
 
-Система управления умным домом — это комплексное решение для централизованного управления IoT-устройствами. Проект реализован на основе микросервисной архитектуры и предоставляет два основных интерфейса взаимодействия:
+## Возможности
 
-- **Telegram-бот** — удобный интерфейс для конечных пользователей
-- **Веб-панель администратора** — полнофункциональная панель управления для администраторов системы
+**Пользователь (Telegram-бот)**
 
-### Основные возможности
+- автоматическая регистрация при `/start`, отказ забаненному пользователю;
+- добавление устройства через диалог (`/add_device`), пропуск описания командой `/skip`;
+- список устройств с кнопками, включение/выключение, удаление;
+- проверка владения: чужое устройство недоступно по callback-данным;
+- корректная обработка не-текстовых сообщений и «сломанных» callback'ов.
 
-✨ **Для пользователей (Telegram-бот):**
-- 📱 Регистрация и авторизация через Telegram
-- 🔌 Добавление и управление IoT-устройствами
-- 🎛️ Управление состоянием устройств (включение/выключение)
-- 📊 Просмотр списка всех устройств
-- 🔍 Детальная информация об устройствах
+**Администратор (веб-панель)**
 
-✨ **Для администраторов (Web-панель):**
-- 👥 Управление пользователями системы
-- 🚫 Блокировка/разблокировка пользователей
-- 📈 Просмотр статистики и информации о пользователях
-- 🔐 Безопасная аутентификация
+- вход по логину и паролю, серверный TTL сессии, защита от фиксации сессии;
+- CSRF-токен на каждой форме, ограничение частоты попыток входа;
+- CSP и остальные security-заголовки, шаблоны без inline-JS;
+- явное сообщение, когда API данных недоступен (502), вместо пустой таблицы.
 
----
+**Эксплуатация**
 
-## 🏗️ Архитектура системы
+- миграции Alembic, включая «усыновление» схемы, созданной старым `create_all`;
+- healthcheck'и на `python -c urllib` (в `python:*-slim` нет `curl`);
+- запуск контейнеров не от root, `depends_on: condition: service_healthy`;
+- конфигурация только из окружения, без паролей в репозитории.
 
-### Общая схема архитектуры
+## Архитектура
 
 ```mermaid
-graph TB
-    subgraph "Клиентский уровень"
-        TG[Telegram Bot<br/>Пользователи]
-        WEB[Web Admin Panel<br/>Администраторы]
+flowchart LR
+    U([Пользователь]) -->|Telegram| BOT[Bot<br/>aiogram 3]
+    A([Администратор]) -->|HTTPS| ADMIN[AdminPanel<br/>FastAPI + Jinja2]
+    BOT -->|REST| API[DataBase API<br/>FastAPI]
+    ADMIN -->|REST| API
+    API -->|SQLAlchemy| PG[(PostgreSQL 16)]
+    BOT -.->|HTTP, опционально| CTRL[Контроллер устройств]
+
+    subgraph shared
+        C[shared/api_client.py]
     end
-    
-    subgraph "Сервисный уровень"
-        BOT[Bot Service<br/>:aiogram]
-        ADMIN[AdminPanel Service<br/>:8001]
-        API[Database API Service<br/>:8000]
-    end
-    
-    subgraph "Уровень данных"
-        DB[(PostgreSQL<br/>Database)]
-    end
-    
-    subgraph "Внешние сервисы"
-        DEV[IoT Devices<br/>Умные устройства]
-    end
-    
-    TG -->|HTTP/Webhook| BOT
-    WEB -->|HTTP| ADMIN
-    BOT -->|REST API| API
-    ADMIN -->|REST API| API
-    API -->|SQL| DB
-    API -->|MQTT/HTTP| DEV
-    
-    style TG fill:#0088cc,color:#fff
-    style WEB fill:#ff6b6b,color:#fff
-    style BOT fill:#4ecdc4,color:#fff
-    style ADMIN fill:#45b7d1,color:#fff
-    style API fill:#96ceb4,color:#fff
-    style DB fill:#feca57,color:#000
-    style DEV fill:#ff9ff3,color:#fff
+    BOT --- C
+    ADMIN --- C
 ```
 
-### Диаграмма взаимодействия сервисов
+| Сервис | Порт | Назначение | Документация |
+|---|---|---|---|
+| `database` | 8000 (loopback) | REST API, PostgreSQL | [DataBase/README.md](DataBase/README.md) · `/docs` |
+| `adminpanel` | 8001 (loopback) | Веб-панель | [AdminPanel/README.md](AdminPanel/README.md) |
+| `bot` | — | Telegram long polling | [Bot/README.md](Bot/README.md) |
+| `postgres` | — | Хранилище | — |
 
-```mermaid
-sequenceDiagram
-    participant User as 👤 Пользователь
-    participant Bot as 🤖 Bot Service
-    participant API as 📡 Database API
-    participant DB as 🗄️ PostgreSQL
-    participant Admin as 👨‍💼 Admin Panel
-    
-    Note over User,Admin: Сценарий: Пользователь добавляет устройство
-    
-    User->>Bot: /add_device
-    Bot->>API: POST /device/create/device
-    API->>DB: INSERT INTO Devices
-    DB-->>API: Device created
-    API->>DB: UPDATE Users (devices array)
-    DB-->>API: User updated
-    API-->>Bot: Device response
-    Bot-->>User: Устройство добавлено ✅
-    
-    Note over Admin: Сценарий: Администратор блокирует пользователя
-    
-    Admin->>Admin: POST /users/update/{user_id}
-    Admin->>API: PUT /user/update/user/{user_id}
-    API->>DB: UPDATE Users SET active=false
-    DB-->>API: User updated
-    API-->>Admin: Success response
-    Admin-->>Admin: Redirect to /users
-```
-
-### Схема базы данных
+### Модель данных
 
 ```mermaid
 erDiagram
-    Users ||--o{ Devices : "has many"
-    
     Users {
         int id PK
-        int user_id UK "Telegram ID"
-        string tag
-        int[] devices "Array of device IDs"
+        bigint user_id UK "Telegram ID"
+        varchar tag "до 64 символов, nullable"
+        int[] devices "id устройств"
         int device_counter
-        boolean active
-        datetime create_time
+        bool active
+        timestamptz create_time
     }
-    
     Devices {
         int device_id PK
-        string title
-        string description
-        string address
-        boolean active
-        datetime create_time
+        varchar title
+        text description
+        varchar address
+        bool active
+        timestamptz create_time
     }
 ```
 
----
+Связь «пользователь → устройства» хранится списком id в `Users.devices`; API сам фильтрует
+устройства по владельцу (`GET /user/get/devices/{user_id}`), поэтому клиенту не нужно
+загружать всю таблицу.
 
-## 🛠️ Технологический стек
+## Быстрый старт
 
-### Backend
-- **Python 3.10+** — основной язык программирования
-- **FastAPI** — современный веб-фреймворк для API
-- **aiogram 3.x** — асинхронный фреймворк для Telegram-ботов
-- **SQLAlchemy** — ORM для работы с базой данных
-- **Pydantic** — валидация данных
+Требования: Docker Engine 24+ с плагином Compose, git.
 
-### База данных
-- **PostgreSQL 13** — реляционная база данных
-
-### Инфраструктура
-- **Docker & Docker Compose** — контейнеризация и оркестрация
-- **Uvicorn** — ASGI-сервер
-
-### Логирование
-- **Loguru** — продвинутое логирование
-
----
-
-## 🚀 Быстрый старт
-
-### Предварительные требования
-
-- Docker и Docker Compose установлены
-- Git для клонирования репозитория
-
-### Установка и запуск
-
-1. **Клонируйте репозиторий:**
 ```bash
-git clone https://github.com/reneget/IoT_Butler/tree/main
+git clone https://github.com/reneget/IoT_Butler.git
 cd IoT_Butler
-```
 
-2. **Настройте переменные окружения:**
-   
-   Создайте файлы `.env` в каждой директории сервиса (Bot, AdminPanel, DataBase) с необходимыми настройками.
-
-3. **Запустите все сервисы:**
-```bash
+cp .env.example .env          # заполните пароли и BOT_TOKEN
 docker compose up --build -d
+docker compose ps             # все сервисы healthy
 ```
 
-4. **Проверьте статус сервисов:**
-```bash
-docker compose ps
-```
-
-### Доступ к сервисам
-
-После запуска сервисы будут доступны по следующим адресам:
-
-- **Database API**: http://localhost:8000
-- **Admin Panel**: http://localhost:8001
-- **Telegram Bot**: работает через Telegram API
-
-### Остановка сервисов
+Проверка:
 
 ```bash
-docker compose down
+curl -fsS http://127.0.0.1:8000/health          # {"status":"ok","database":"up"}
+curl -fsS http://127.0.0.1:8001/health          # {"status":"ok"}
+curl -fsS http://127.0.0.1:8001/ready           # {"status":"ok","api":"up"}
 ```
 
-Для полной очистки (включая volumes):
+- REST API и Swagger: <http://127.0.0.1:8000/docs>
+- Панель администратора: <http://127.0.0.1:8001/login>
+- Бот: напишите ему `/start` в Telegram
+
+Остановка и очистка:
+
 ```bash
-docker compose down -v
+docker compose down          # остановить
+docker compose down -v       # остановить и удалить данные PostgreSQL
 ```
 
----
+> Схема создаётся миграциями при старте контейнера `database` (`DataBase/entrypoint.sh`).
+> `RUN_MIGRATIONS=0` отключает этот шаг, если база обслуживается отдельно.
 
-## 📦 Сервисы
+## Переменные окружения
 
-Проект состоит из трех основных микросервисов:
+Все значения читаются из окружения; отсутствие обязательного — ошибка запуска с именем
+переменной, а не сервис, который отвечает 500. Шаблон — [`.env.example`](.env.example).
 
-### 1. 🤖 Bot Service
-Telegram-бот для управления устройствами пользователями.
+| Переменная | Обязательна | По умолчанию | Где используется | Описание |
+|---|---|---|---|---|
+| `POSTGRES_DB` | да | — | postgres, database | Имя базы |
+| `POSTGRES_USER` | да | — | postgres, database | Пользователь БД |
+| `POSTGRES_PASSWORD` | да | — | postgres, database | Пароль БД |
+| `DATABASE_URL` | да | — | database | DSN; в compose собирается из трёх переменных выше |
+| `DB_POOL_SIZE` | нет | `5` | database | Соединений в пуле на процесс |
+| `DB_POOL_RECYCLE_S` | нет | `300` | database | Время жизни соединения, с |
+| `BOT_TOKEN` | да | — | bot | Токен из `@BotFather` |
+| `API_BASE_URL` | нет | `http://database:8000` | bot, adminpanel | Адрес REST API |
+| `API_TIMEOUT_S` | нет | `10` | bot, adminpanel | Таймаут запроса, с |
+| `API_RETRIES` | нет | `2` | bot, adminpanel | Повторы для идемпотентных запросов |
+| `DEVICE_CONTROL_URL` | нет | — | bot | Куда отправлять состояние устройства |
+| `ADMIN_USERNAME` | да | — | adminpanel | Логин администратора |
+| `ADMIN_PASSWORD` | да | — | adminpanel | Пароль, минимум 8 символов, не «admin» |
+| `SECRET_KEY` | да | — | adminpanel | Подпись cookie, минимум 32 символа |
+| `SESSION_MAX_AGE_S` | нет | `3600` | adminpanel | Время жизни сессии |
+| `SESSION_COOKIE_SECURE` | нет | `false` | adminpanel | `true` при работе по HTTPS |
+| `MAX_LOGIN_ATTEMPTS` | нет | `10` | adminpanel | Попыток входа в окне |
+| `LOGIN_WINDOW_S` | нет | `300` | adminpanel | Окно ограничения, с |
+| `APP_UID` / `APP_GID` | нет | `1000` | все | uid/gid контейнеров (доступ к `./logs`) |
+| `LOG_LEVEL` | нет | `INFO` | все | Уровень логов |
+| `LOG_FILE` | нет | — | все | Файл лога; без него — только stdout |
+| `LOG_DIAGNOSE` | нет | `0` | все | `1` добавляет локальные переменные в трейсбеки (только для разработки) |
+| `SQL_ECHO` | нет | `false` | database | Печать SQL (в лог попадают данные строк) |
 
-📖 [Подробная документация →](./Bot/README.md)
+## API
 
-**Основные функции:**
-- Регистрация пользователей
-- Управление устройствами
-- Интерактивное меню
+| Метод | Путь | Назначение |
+|---|---|---|
+| `GET` | `/health` | Готовность: проверяет соединение с БД |
+| `POST` | `/user/create/user` | Создать пользователя (`201`, `409` при повторе) |
+| `GET` | `/user/get/user/{user_id}` | Пользователь по Telegram id |
+| `GET` | `/user/get/all/users?limit=&offset=` | Страница пользователей |
+| `GET` | `/user/get/devices/{user_id}` | Устройства пользователя |
+| `PUT` | `/user/update/user/{user_id}` | Частичное обновление |
+| `DELETE` | `/user/delete/user/{user_id}` | Удалить пользователя |
+| `POST` | `/device/create/device` | Создать устройство |
+| `GET` | `/device/get/device/{device_id}` | Устройство по id |
+| `GET` | `/device/get/all/devices?limit=&offset=` | Страница устройств |
+| `PUT` | `/device/update/device/{device_id}` | Частичное обновление |
+| `DELETE` | `/device/delete/device/{device_id}` | Удалить устройство |
 
-### 2. 👨‍💼 AdminPanel Service
-Веб-панель для администраторов системы.
+Ошибки отдаются единым конвертом `{"detail": "..."}`; недоступная база — `503`, а не
+`500` с текстом драйвера. Полная схема — в Swagger (`/docs`).
 
-📖 [Подробная документация →](./AdminPanel/README.md)
+## Разработка
 
-**Основные функции:**
-- Управление пользователями
-- Блокировка/разблокировка аккаунтов
-- Просмотр статистики
+```bash
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install -r DataBase/requirements.txt -r Bot/requirements.txt -r AdminPanel/requirements.txt
+pip install ruff==0.13.3 pytest==8.4.2 pytest-asyncio==1.1.0
+```
 
-### 3. 📡 Database API Service
-REST API для работы с базой данных.
+Линт и форматирование (одна конфигурация `pyproject.toml` на все сервисы):
 
-📖 [Подробная документация →](./DataBase/README.md)
+```bash
+ruff check .
+ruff format --check .
+```
 
-**Основные функции:**
-- CRUD операции для пользователей
-- CRUD операции для устройств
-- Валидация данных
+Тесты — отдельно по сервисам; `shared` находится в корне, поэтому `PYTHONPATH`
+включает `..` (это прописано в `pytest.ini` каждого сервиса, а в Docker — в `PYTHONPATH=/app`):
 
----
+```bash
+cd DataBase   && python -m pytest      # 42 теста, SQLite в памяти
+cd Bot        && python -m pytest      # 33 теста, фейковый API и aiogram-моки
+cd AdminPanel && python -m pytest      # 32 теста, TestClient
+```
 
-## 🔧 Разработка
+Запуск сервиса без Docker (нужен PostgreSQL и `DATABASE_URL`):
 
-### Структура проекта
+```bash
+cd DataBase && DATABASE_URL=postgresql://iotbutler:...@localhost:5432/iotbutler \
+    PYTHONPATH=.. uvicorn main:app --port 8000
+```
+
+Миграции:
+
+```bash
+cd DataBase
+DATABASE_URL=... alembic upgrade head
+DATABASE_URL=... alembic revision --autogenerate -m "add something"
+```
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) прогоняет `ruff check`,
+`ruff format --check`, три набора тестов и сборку трёх образов.
+
+## Структура проекта
 
 ```
 IoT_Butler/
-├── Bot/                    # Telegram-бот сервис
-│   ├── handlers/          # Обработчики команд и callback'ов
-│   ├── configurations/     # Конфигурация
-│   ├── main.py            # Точка входа
-│   └── Dockerfile
-├── AdminPanel/            # Веб-панель администратора
-│   ├── routes/            # Маршруты FastAPI
-│   ├── templates/         # HTML шаблоны
-│   ├── configurations/    # Конфигурация
-│   ├── main.py           # Точка входа
-│   └── Dockerfile
-├── DataBase/             # API сервис
-│   ├── API/              # REST API endpoints
-│   ├── DataBase/         # Модели и репозитории
-│   ├── configurations/   # Конфигурация
-│   ├── main.py          # Точка входа
-│   └── Dockerfile
-├── img/                  # Изображения для документации
-├── logs/                 # Логи приложения
-├── docker-compose.yml    # Конфигурация Docker Compose
-└── README.md            # Этот файл
+├── shared/                 # общий HTTP-клиент и настройка логов
+├── DataBase/               # REST API: модели, репозитории, миграции, тесты
+│   ├── API/routs/          # маршруты и pydantic-схемы
+│   ├── DataBase/           # ORM-модели, репозитории, движок
+│   ├── migrations/         # Alembic
+│   └── tests/
+├── Bot/                    # aiogram-бот: handlers, clients, тесты
+├── AdminPanel/             # панель: routes, templates, static, тесты
+├── docs/branding/          # логотип и баннер (SVG + PNG)
+├── .github/workflows/      # CI
+├── docker-compose.yml
+└── .env.example
 ```
 
-### Локальная разработка
+## Безопасность
 
-Для разработки без Docker:
+- секреты только в `.env` (в `.gitignore`), в репозитории — лишь `.env.example`;
+- пароль панели и `SECRET_KEY` проверяются на длину и на типовые заглушки при старте;
+- CSRF-токен обязателен для входа и для смены бана, сравнение — `secrets.compare_digest`;
+- ограничение попыток входа по IP с `Retry-After`;
+- cookie: `HttpOnly`, `SameSite=Lax`, `Secure` при `SESSION_COOKIE_SECURE=true`;
+- HTML-вывод экранируется Jinja2, текст устройств в боте — `html.escape`;
+- ответы API не содержат текста исключений драйвера.
 
-1. Установите зависимости:
-```bash
-cd Bot && pip install -r requirements.txt
-cd ../AdminPanel && pip install -r requirements.txt
-cd ../DataBase && pip install -r requirements.txt
-```
+Порядок сообщения об уязвимости — [SECURITY.md](SECURITY.md).
 
-2. Настройте PostgreSQL локально или используйте Docker только для БД:
-```bash
-docker compose up postgres -d
-```
+## Участие в проекте
 
-3. Запустите сервисы отдельно:
-```bash
-# Terminal 1
-cd Bot && python main.py
+Правила и стиль коммитов — [CONTRIBUTING.md](CONTRIBUTING.md). История изменений —
+[CHANGELOG.md](CHANGELOG.md).
 
-# Terminal 2
-cd AdminPanel && python main.py
+## Лицензия
 
-# Terminal 3
-cd DataBase && python main.py
-```
+Apache License 2.0 — см. [LICENSE](LICENSE). Графика в `docs/branding` входит в проект и
+распространяется по той же лицензии.
 
----
-### API Документация
+## Автор
 
-После запуска сервисов доступна автоматическая документация:
-
-- **Database API Swagger**: http://localhost:8000/docs
-- **Admin Panel**: http://localhost:8001
-
----
-
-## 📊 Статистика проекта
-
-```mermaid
-pie title Распределение кода по сервисам
-    "Bot Service" : 35
-    "AdminPanel Service" : 25
-    "Database API Service" : 40
-```
-
----
-
-## 🤝 Вклад в проект
-
-Мы приветствуем вклад в развитие проекта! Пожалуйста:
-
-1. Создайте форк проекта
-2. Создайте ветку для новой функции (`git checkout -b feature/AmazingFeature`)
-3. Зафиксируйте изменения (`git commit -m 'Add some AmazingFeature'`)
-4. Отправьте в ветку (`git push origin feature/AmazingFeature`)
-5. Откройте Pull Request
-
----
-
-## 📝 Лицензия
-
-Этот проект лицензирован под MIT License - см. файл [LICENSE](LICENSE) для деталей.
-
----
-
-## 👥 Авторы
-
-- **[reneget_](https://github.com/reneget)**
-
----
-
-<div align="center">
-
-**Сделано с ❤️ для управления умным домом**
-
-⭐ Если проект был полезен, поставьте звезду!
-
-</div>
+**[reneget](https://github.com/reneget)**

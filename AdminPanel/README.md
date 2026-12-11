@@ -2,13 +2,13 @@
 
 <div align="center">
 
-![Python](https://img.shields.io/badge/python-3.10+-green.svg)
+![Python](https://img.shields.io/badge/python-3.12-3776AB.svg)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-teal.svg)
 ![Status](https://img.shields.io/badge/status-active-success.svg)
 
 **Веб-интерфейс для управления пользователями и системой**
 
-[📖 Документация](#документация) • [🚀 Быстрый старт](#быстрый-старт) • [🔐 Аутентификация](#аутентификация)
+[📖 Документация](#содержание) • [🚀 Быстрый старт](#быстрый-старт) • [🔐 Аутентификация](#аутентификация)
 
 </div>
 
@@ -151,7 +151,7 @@ graph TD
 
 ### Предварительные требования
 
-- Python 3.10+
+- Python 3.12
 - Запущенный Database API Service
 - Учетные данные администратора
 
@@ -165,14 +165,23 @@ pip install -r requirements.txt
 
 2. **Настройте переменные окружения:**
 
-Создайте файл `.env` или установите переменные окружения:
+Скопируйте шаблон и заполните значения:
+
+```bash
+cp .env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(48))"   # для SECRET_KEY
+```
 
 ```env
-DATABASE_API_URL=http://localhost:8000
-AUTH_USERNAME=admin
-AUTH_PASSWORD=your_secure_password
-SECRET_KEY=your_secret_key_for_sessions
+API_BASE_URL=http://localhost:8000
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=change-me-panel-password
+SECRET_KEY=replace-with-48-random-characters-minimum-32
 ```
+
+Сервис **не стартует** без `ADMIN_USERNAME`, `ADMIN_PASSWORD` и `SECRET_KEY`, а также
+отказывается принимать пароль короче 8 символов или типовую заглушку (`admin`,
+`password`, `changeme`…).
 
 3. **Запустите сервис:**
 ```bash
@@ -194,7 +203,16 @@ docker compose up adminpanel -d
 
 ### Механизм аутентификации
 
-AdminPanel использует **сессионную аутентификацию** на основе cookies.
+AdminPanel использует **сессионную аутентификацию** на основе подписанных cookies
+(`itsdangerous`, `HttpOnly`, `SameSite=Lax`). Дополнительно:
+
+- серверный TTL сессии (`SESSION_MAX_AGE_S`, по умолчанию 3600 с) — просроченная
+  сессия отклоняется, даже если cookie ещё валидна;
+- сессия пересоздаётся при входе (защита от фиксации сессии), CSRF-токен ротируется;
+- каждая форма несёт CSRF-токен, сравнение — `secrets.compare_digest`;
+- попытки входа ограничены (`MAX_LOGIN_ATTEMPTS` за `LOGIN_WINDOW_S`), ответ `429`
+  содержит `Retry-After`;
+- ответ на неверные данные всегда один и тот же, без указания, что именно неверно.
 
 ### Настройка учетных данных
 

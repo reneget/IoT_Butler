@@ -2,13 +2,13 @@
 
 <div align="center">
 
-![Python](https://img.shields.io/badge/python-3.10+-green.svg)
+![Python](https://img.shields.io/badge/python-3.12-3776AB.svg)
 ![aiogram](https://img.shields.io/badge/aiogram-3.x-blue.svg)
 ![Status](https://img.shields.io/badge/status-active-success.svg)
 
 **Асинхронный Telegram-бот для управления IoT-устройствами**
 
-[📖 Документация](#документация) • [🚀 Быстрый старт](#быстрый-старт) • [📋 Команды](#команды)
+[📖 Документация](#содержание) • [🚀 Быстрый старт](#быстрый-старт) • [📋 Команды](#команды)
 
 </div>
 
@@ -152,7 +152,7 @@ stateDiagram-v2
 
 ### Предварительные требования
 
-- Python 3.10+
+- Python 3.12
 - Telegram Bot Token (получить у [@BotFather](https://t.me/BotFather))
 - Запущенный Database API Service
 

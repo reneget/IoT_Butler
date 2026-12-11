@@ -2,14 +2,14 @@
 
 <div align="center">
 
-![Python](https://img.shields.io/badge/python-3.10+-green.svg)
+![Python](https://img.shields.io/badge/python-3.12-3776AB.svg)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-teal.svg)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-13-blue.svg)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg)
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0-green.svg)
 
 **REST API сервис для работы с базой данных пользователей и устройств**
 
-[📖 Документация](#документация) • [🚀 Быстрый старт](#быстрый-старт) • [📡 API Endpoints](#api-endpoints)
+[📖 Документация](#содержание) • [🚀 Быстрый старт](#быстрый-старт) • [📡 API Endpoints](#api-endpoints)
 
 </div>
 
@@ -176,8 +176,8 @@ erDiagram
 
 ### Предварительные требования
 
-- Python 3.10+
-- PostgreSQL 13+ (или Docker)
+- Python 3.12
+- PostgreSQL 16 (в compose поднимается автоматически)
 - Запущенная база данных PostgreSQL
 
 ### Установка
@@ -190,13 +190,14 @@ pip install -r requirements.txt
 
 2. **Настройте переменные окружения:**
 
-Создайте файл `.env` или установите переменные окружения:
+Скопируйте шаблон и заполните значения:
+
+```bash
+cp .env.example .env
+```
 
 ```env
-DATABASE_URL=postgresql://admin:admin@localhost:5432/mydatabase
-POSTGRES_DB=mydatabase
-POSTGRES_USER=admin
-POSTGRES_PASSWORD=admin
+DATABASE_URL=postgresql://iotbutler:change-me-db-password@localhost:5432/iotbutler
 ```
 
 3. **Запустите сервис:**
@@ -213,9 +214,27 @@ python main.py
 docker compose up database -d
 ```
 
-### Автоматическое создание таблиц
+### Миграции
 
-При первом запуске сервис автоматически создает все необходимые таблицы в базе данных через `create_tables()`.
+Схема создаётся и обновляется Alembic'ом. Контейнер `database` при старте выполняет
+`entrypoint.sh`, который запускает `python -m scripts.migrate`:
+
+- пустая база — `alembic upgrade head` создаёт таблицы `Users`, `Devices` и
+  `alembic_version`;
+- база от версии до 1.0 (таблицы есть, `alembic_version` нет) — схема «усыновляется»:
+  недостающие колонки и ограничения NOT NULL приводятся к текущей модели, ревизия
+  проставляется, затем выполняется `upgrade head`.
+
+```bash
+cd DataBase
+DATABASE_URL=postgresql://iotbutler:...@localhost:5432/iotbutler alembic upgrade head
+DATABASE_URL=... alembic revision --autogenerate -m "add column"
+```
+
+`RUN_MIGRATIONS=0` отключает автоматический шаг (например, если база обслуживается
+отдельно).
+
+Функция `create_tables()` осталась только для тестов (SQLite в памяти).
 
 ---
 
@@ -227,10 +246,12 @@ docker compose up database -d
 |-------|------|----------|--------------|
 | POST | `/user/create/user` | Создать пользователя | `UserCreate` |
 | GET | `/user/get/user/{user_id}` | Получить пользователя по ID | - |
-| GET | `/user/get/all/users` | Получить всех пользователей | - |
+| GET | `/user/get/all/users?limit=&offset=` | Постранично получить пользователей | - |
+| GET | `/user/get/devices/{user_id}` | Устройства пользователя | - |
 | PUT | `/user/update/user/{user_id}` | Обновить пользователя | `UserUpdate` |
 | DELETE | `/user/delete/user/{user_id}` | Удалить пользователя | - |
-| GET | `/user/health` | Healthcheck | - |
+| GET | `/health` | Готовность: проверяет соединение с БД | - |
+| GET | `/user/health` | Устаревший путь liveness (оставлен для совместимости) | - |
 
 ### Device Endpoints
 
@@ -345,7 +366,7 @@ postgresql://[user]:[password]@[host]:[port]/[database]
 
 Пример:
 ```
-postgresql://admin:admin@postgres:5432/mydatabase
+postgresql://iotbutler:change-me-db-password@postgres:5432/iotbutler
 ```
 
 ---
@@ -495,13 +516,14 @@ class UserRepo:
 Проверка работоспособности сервиса:
 
 ```bash
-curl http://localhost:8000/user/health
+curl -fsS http://localhost:8000/health
 ```
 
 **Ожидаемый ответ:**
 ```json
 {
-  "status": "OK"
+  "status": "ok",
+  "database": "up"
 }
 ```
 
