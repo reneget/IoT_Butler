@@ -1,110 +1,113 @@
-from fastapi import APIRouter, Request, HTTPException, status
+"""User management routes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from clients import api_client
+from fastapi import APIRouter, Form, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from typing import Dict, List, Any, Union
-from loguru import logger
+from log.config import logger
 
-from auth import require_auth
-from api_client import APIClient
+from auth import csrf_token_is_valid, get_csrf_token, require_auth
+from shared.api_client import APIError
 from validation import validate_user_id
 
 router: APIRouter = APIRouter()
 templates: Jinja2Templates = Jinja2Templates(directory="templates")
 
+USERS_PAGE_ERROR = "Произошла ошибка при загрузке страницы пользователей."
+
+
+async def _load_users() -> list[dict[str, Any]]:
+    """Fetch the user list, returning an empty list when the API is unreachable."""
+    try:
+        async with api_client() as client:
+            return await client.get_all_users(limit=200)
+    except APIError:
+        logger.error("Could not load users for rendering", exc_info=True)
+        return []
+
+
+def _render(
+    request: Request,
+    *,
+    users: list[dict[str, Any]] | None = None,
+    error: str | None = None,
+    status_code: int = status.HTTP_200_OK,
+) -> HTMLResponse:
+    context: dict[str, Any] = {
+        "users": users if users is not None else [],
+        "active_tab": "users",
+        "csrf": get_csrf_token(request),
+    }
+    if error:
+        context["error"] = error
+    return templates.TemplateResponse(request, "users.html", context, status_code=status_code)
+
 
 @router.get("/users", response_class=HTMLResponse)
 @require_auth
 async def users_page(request: Request) -> HTMLResponse:
-    """
-    Users management page
-    
-    Args:
-        request: FastAPI request object
-        
-    Returns:
-        HTMLResponse with users page
-    """
+    """List every user."""
     try:
-        logger.info('Request to get users page')
-        async with APIClient() as client:
-            users: List[Dict[str, Any]] = await client.get_all_users()
-        logger.info('Users page loaded successfully')
-        return templates.TemplateResponse(
-            "users.html",
-            {"request": request, "users": users, "active_tab": "users"}
+        async with api_client() as client:
+            users = await client.get_all_users(limit=200)
+    except APIError as exc:
+        logger.error("Users page failed with an upstream error", exc_info=True)
+        message = (
+            "Сервис данных недоступен" if exc.status_code is None else f"Ошибка сервиса данных ({exc.status_code})"
         )
-    except HTTPException as e:
-        logger.error('HTTP error loading users page', exc_info=True)
-        return templates.TemplateResponse(
-            "users.html",
-            {"request": request, "users": [], "error": f"Ошибка при загрузке данных: {e.detail}", "active_tab": "users"},
-            status_code=e.status_code
-        )
-    except Exception as e:
-        logger.error('Error loading users page', exc_info=True)
-        return templates.TemplateResponse(
-            "users.html",
-            {"request": request, "users": [], "error": "Произошла ошибка при загрузке страницы пользователей.", "active_tab": "users"},
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
+        return _render(request, error=message, status_code=status.HTTP_502_BAD_GATEWAY)
+
+    return _render(request, users=users)
 
 
 @router.post("/users/update/{user_id}", response_model=None)
 @require_auth
-async def update_user(request: Request, user_id: int) -> Union[RedirectResponse, HTMLResponse]:
+async def update_user(request: Request, user_id: int, ban: str | None = Form(None), csrf: str = Form("")) -> Any:
+    """Ban or unban a user (the only field the panel edits).
+
+    The form is protected by a CSRF token: without it any third-party page could
+    toggle a ban while the administrator is signed in.
     """
-    Update user - only ban (active) field
-    
-    Args:
-        request: FastAPI request object
-        user_id: Telegram user_id (unique identifier) of the user to update
-        
-    Returns:
-        RedirectResponse to users page
-    """
-    # Validate user_id
-    is_valid, error_message, validated_id = validate_user_id(user_id)
-    if not is_valid:
-        logger.warning(f'User update failed validation: user_id={user_id}, error={error_message}')
-        async with APIClient() as client:
-            users: List[Dict[str, Any]] = await client.get_all_users()
-        return templates.TemplateResponse(
-            "users.html",
-            {"request": request, "users": users, "error": error_message, "active_tab": "users"},
-            status_code=status.HTTP_400_BAD_REQUEST
-        )
-    
-    form_data = await request.form()
-    
-    try:
-        logger.info(f'User update request: user_id={user_id}')
-        # ban checkbox: if checked (present in form_data with value "on"), active=False
-        # When checkbox is unchecked, "ban" key is not in form_data, so active=True
-        ban_checked: bool = "ban" in form_data and form_data.get("ban") == "on"
-        user_data: Dict[str, bool] = {
-            "active": not ban_checked
-        }
-        
-        async with APIClient() as client:
-            await client.update_user(validated_id, user_data)
-        logger.info('User updated')
-        return RedirectResponse(url="/users", status_code=303)
-    except HTTPException as e:
-        logger.error('Error updating user', exc_info=True)
-        async with APIClient() as client:
-            users: List[Dict[str, Any]] = await client.get_all_users()
-        return templates.TemplateResponse(
-            "users.html",
-            {"request": request, "users": users, "error": f"Ошибка при обновлении пользователя: {e.detail}", "active_tab": "users"},
-            status_code=e.status_code
-        )
-    except Exception as e:
-        logger.error('Error updating user', exc_info=True)
-        async with APIClient() as client:
-            users: List[Dict[str, Any]] = await client.get_all_users()
-        return templates.TemplateResponse(
-            "users.html",
-            {"request": request, "users": users, "error": "Произошла ошибка при обновлении пользователя.", "active_tab": "users"},
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
+    if not csrf_token_is_valid(request, csrf):
+        logger.warning("Rejected update without a valid CSRF token: user_id={}", user_id)
+        return _render(
+            request,
+            users=await _load_users(),
+            error="Форма устарела. Обновите страницу и попробуйте снова.",
+            status_code=status.HTTP_403_FORBIDDEN,
         )
 
+    is_valid, error_message, validated_id = validate_user_id(user_id)
+    if not is_valid or validated_id is None:
+        return _render(
+            request,
+            users=await _load_users(),
+            error=error_message,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # The checkbox posts "on" when checked, nothing when unchecked.
+    active = ban != "on"
+    try:
+        async with api_client() as client:
+            await client.update_user(validated_id, {"active": active})
+    except APIError as exc:
+        logger.error("User update failed user_id={}", validated_id, exc_info=True)
+        message = (
+            "Сервис данных недоступен"
+            if exc.status_code is None
+            else f"Не удалось обновить пользователя ({exc.status_code})"
+        )
+        return _render(
+            request,
+            users=await _load_users(),
+            error=message,
+            status_code=status.HTTP_502_BAD_GATEWAY,
+        )
+
+    logger.info("User {} set active={}", validated_id, active)
+    return RedirectResponse(url="/users", status_code=303)

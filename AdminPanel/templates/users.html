@@ -33,12 +33,15 @@
                 {% endif %}
             </td>
             <td>
-                <form method="post" action="/users/update/{{ user.user_id }}" style="display: inline;">
+                <form method="post" action="/users/update/{{ user.user_id }}" style="display: inline;"
+                      data-autosubmit>
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
                     <label style="cursor: pointer;">
-                        <input type="checkbox" name="ban" {% if not user.active %}checked{% endif %} 
-                               onchange="this.form.submit()">
+                        <input type="checkbox" name="ban" {% if not user.active %}checked{% endif %}
+                               aria-label="Забанить пользователя {{ user.user_id }}">
                         <span>Ban</span>
                     </label>
+                    <noscript><button type="submit" class="btn btn-danger">Применить</button></noscript>
                 </form>
             </td>
             <td>

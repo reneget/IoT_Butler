@@ -1,21 +1,16 @@
+"""Thin wrapper around ``environs`` that reads ``.env`` when present."""
+
+from __future__ import annotations
+
 from environs import Env
-from typing import Any
 
 
 class EnvConfig:
-    """
-    Configuration class for reading environment variables
-    """
-    
+    """Configuration object for reading environment variables."""
+
     @staticmethod
     def read() -> Env:
-        """
-        Read environment variables from .env file
-        
-        Returns:
-            Env object with loaded environment variables
-        """
-        env: Env = Env()
+        """Return an ``environs.Env`` with an optional ``.env`` file loaded."""
+        env = Env()
         env.read_env()
-
         return env
