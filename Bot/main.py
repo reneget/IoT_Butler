@@ -38,7 +38,8 @@ async def heartbeat(path: Path = HEARTBEAT_PATH, interval_s: float = HEARTBEAT_I
     path.parent.mkdir(parents=True, exist_ok=True)
     while True:
         try:
-            path.write_text(str(int(time.time())), encoding="ascii")
+            # A blocking write would stall the whole polling loop on a slow disk.
+            await asyncio.to_thread(path.write_text, str(int(time.time())), encoding="ascii")
         except OSError:
             logger.warning("Could not write the heartbeat file {}", path)
         await asyncio.sleep(interval_s)

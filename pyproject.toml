@@ -5,6 +5,8 @@ line-length = 120
 extend-exclude = [
     ".venv",
     "migrations/versions",
+    # Python samples inside the READMEs are illustrative, not source files.
+    "*.md",
 ]
 
 [tool.ruff.lint]
