@@ -19,7 +19,10 @@ secrets.*
 Thumbs.db
 
 # Runtime artifacts
-logs/
+# `logs/*` plus a negation (not `logs/`): git cannot re-include a file
+# inside an excluded directory.
+logs/*
+!logs/.gitkeep
 *.log
 *.log.*
 *.zip

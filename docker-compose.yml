@@ -1,70 +1,131 @@
-services: 
-  postgres: 
-    image: postgres:13
+# IoT Butler - local/production compose stack.
+#
+# Every credential comes from .env (copy .env.example first). There is no
+# default password anywhere: `docker compose` refuses to start with a message
+# that names the missing variable, instead of silently running `admin`/`admin`.
+#
+#   cp .env.example .env   # then edit the values
+#   docker compose up --build
+#
+# Build contexts are the repository root so each image can include /shared.
+
+name: iot-butler
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-runtime: &runtime-defaults
+  restart: unless-stopped
+  init: true
+  logging: *default-logging
+
+# The three application services run as the host user so the ./logs bind mount is
+# writable without making the directory world-writable. The images still refuse to
+# run as root: this replaces uid 10001 with an equal unprivileged uid. PostgreSQL
+# is excluded: its entrypoint must start as root to chown its data directory.
+x-app-user: &app-user "${APP_UID:-1000}:${APP_GID:-1000}"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    <<: *runtime-defaults
     environment:
-      POSTGRES_DB: mydatabase
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
-      - postgres_data:/var/lib/postgresql/data 
-    networks:
-      - app-net
-      
-  database: 
-    image: db
-    build:
-      context: ./DataBase
-    ports:
-      - "8000:8000"
-    networks: 
-      - app-net
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD', 'curl', '-f', 'http://localhost:8000/user/health']
-      interval: 1m30s
-      timeout: 30s
-      retries: 5
-      start_period: 30s
+      # pg_isready reports "ready" only when the server accepts connections,
+      # which is what database/bot/admin wait for.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [app-net]
+
+  database:
+    build:
+      context: .
+      dockerfile: DataBase/Dockerfile
+    image: iot-butler-database:1.0.0
+    <<: *runtime-defaults
+    user: *app-user
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FILE: /app/logs/database.log
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_POOL_RECYCLE_S: ${DB_POOL_RECYCLE_S:-300}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+    ports:
+      # Bound to loopback: the API has no authentication layer.
+      - "127.0.0.1:${DATABASE_PORT:-8000}:8000"
     volumes:
       - ./logs:/app/logs
+    networks: [app-net]
 
   bot:
-    image: bot
     build:
-      context: ./Bot
-    networks:
-      - app-net
-    develop:
-      watch:
-      - path: ./Bot
-        action: rebuild
-    depends_on:
-      database:
-        condition: service_healthy
-    volumes:
-      - ./logs:/app/logs
-      
-  adminpanel:
-    image: adminpanel
-    build:
-      context: ./AdminPanel
-    ports:
-      - "8001:8001"
-    networks:
-      - app-net
-    depends_on:
-      database:
-        condition: service_healthy
-    volumes:
-      - ./logs:/app/logs
+      context: .
+      dockerfile: Bot/Dockerfile
+    image: iot-butler-bot:1.0.0
+    <<: *runtime-defaults
+    user: *app-user
+    stop_grace_period: 30s
     environment:
-      - LOG_LEVEL=INFO
-      - LOG_FILE=/app/logs/adminpanel.log
+      BOT_TOKEN: ${BOT_TOKEN:?set BOT_TOKEN in .env}
+      API_BASE_URL: http://database:8000
+      API_TIMEOUT_S: ${API_TIMEOUT_S:-10}
+      API_RETRIES: ${API_RETRIES:-2}
+      DEVICE_CONTROL_URL: ${DEVICE_CONTROL_URL:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FILE: /app/logs/bot.log
+    depends_on:
+      database:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+    networks: [app-net]
+
+  adminpanel:
+    build:
+      context: .
+      dockerfile: AdminPanel/Dockerfile
+    image: iot-butler-adminpanel:1.0.0
+    <<: *runtime-defaults
+    user: *app-user
+    environment:
+      API_BASE_URL: http://database:8000
+      API_TIMEOUT_S: ${API_TIMEOUT_S:-10}
+      API_RETRIES: ${API_RETRIES:-2}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?set ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      SESSION_MAX_AGE_S: ${SESSION_MAX_AGE_S:-3600}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      MAX_LOGIN_ATTEMPTS: ${MAX_LOGIN_ATTEMPTS:-10}
+      LOGIN_WINDOW_S: ${LOGIN_WINDOW_S:-300}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FILE: /app/logs/adminpanel.log
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ADMINPANEL_PORT:-8001}:8001"
+    volumes:
+      - ./logs:/app/logs
+    networks: [app-net]
 
 volumes:
   postgres_data:
-    
+
 networks:
   app-net:
     driver: bridge
