@@ -166,11 +166,15 @@ pip install -r requirements.txt
 
 2. **Настройте переменные окружения:**
 
-Создайте файл `.env` или установите переменные окружения:
+Скопируйте шаблон и заполните значения:
+
+```bash
+cp .env.example .env
+```
 
 ```env
-BOT_TOKEN=your_telegram_bot_token
-DATABASE_API_URL=http://localhost:8000
+BOT_TOKEN=123456789:replace-with-your-token
+API_BASE_URL=http://localhost:8000
 ```
 
 3. **Запустите бота:**
@@ -251,8 +255,11 @@ class Config:
 | Переменная | Описание | Обязательная |
 |------------|----------|--------------|
 | `BOT_TOKEN` | Токен Telegram-бота | ✅ Да |
-| `DATABASE_API_URL` | URL Database API Service | ✅ Да |
-| `DEVICE_CONTROL_URL` | URL для управления устройствами | ❌ Нет |
+| `API_BASE_URL` | Адрес Database API | ❌ Нет (`http://database:8000`) |
+| `API_TIMEOUT_S` | Таймаут запроса к API, с | ❌ Нет (`10`) |
+| `API_RETRIES` | Повторы для идемпотентных запросов | ❌ Нет (`2`) |
+| `DEVICE_CONTROL_URL` | Куда отправлять состояние устройства | ❌ Нет |
+| `LOG_LEVEL` / `LOG_FILE` | Логирование | ❌ Нет (`INFO`, stdout) |
 
 ---
 

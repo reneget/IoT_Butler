@@ -289,20 +289,26 @@ class AuthConfig:
     secret_key: str
 
 class Config:
+    api: APIConfig
     auth: AuthConfig
-    database_api_url: str
 ```
 
 ### Переменные окружения
 
 | Переменная | Описание | Обязательная | По умолчанию |
 |------------|----------|--------------|--------------|
-| `DATABASE_API_URL` | URL Database API Service | ✅ Да | - |
-| `AUTH_USERNAME` | Имя пользователя администратора | ✅ Да | - |
-| `AUTH_PASSWORD` | Пароль администратора | ✅ Да | - |
-| `SECRET_KEY` | Секретный ключ для сессий | ✅ Да | - |
-| `LOG_LEVEL` | Уровень логирования | ❌ Нет | INFO |
-| `LOG_FILE` | Путь к файлу логов | ❌ Нет | /app/logs/adminpanel.log |
+| `API_BASE_URL` | Адрес Database API | ❌ Нет | `http://database:8000` |
+| `API_TIMEOUT_S` | Таймаут запроса к API, с | ❌ Нет | `10` |
+| `API_RETRIES` | Повторы для идемпотентных запросов | ❌ Нет | `2` |
+| `ADMIN_USERNAME` | Имя пользователя администратора | ✅ Да | - |
+| `ADMIN_PASSWORD` | Пароль администратора (≥ 8 символов) | ✅ Да | - |
+| `SECRET_KEY` | Ключ подписи cookie (≥ 32 символов) | ✅ Да | - |
+| `SESSION_MAX_AGE_S` | Время жизни сессии, с | ❌ Нет | `3600` |
+| `SESSION_COOKIE_SECURE` | `true` при работе по HTTPS | ❌ Нет | `false` |
+| `MAX_LOGIN_ATTEMPTS` | Попыток входа в окне | ❌ Нет | `10` |
+| `LOGIN_WINDOW_S` | Окно ограничения, с | ❌ Нет | `300` |
+| `LOG_LEVEL` | Уровень логирования | ❌ Нет | `INFO` |
+| `LOG_FILE` | Путь к файлу логов | ❌ Нет | `/app/logs/adminpanel.log` |
 
 ---
 
@@ -456,10 +462,11 @@ pie title Распределение функциональности
    - Проверьте учетные данные в переменных окружения
    - Убедитесь, что `SECRET_KEY` установлен
    - Проверьте логи в `logs/adminpanel_errors.log`
+   - При частых попытках сервис отвечает `429` с заголовком `Retry-After` — подождите
 
 2. **Ошибки при загрузке пользователей:**
    - Убедитесь, что Database API запущен
-   - Проверьте `DATABASE_API_URL`
+   - Проверьте `API_BASE_URL`
    - Проверьте логи API клиента
 
 3. **Сессия не сохраняется:**
