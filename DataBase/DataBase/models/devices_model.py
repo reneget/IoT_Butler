@@ -1,20 +1,28 @@
-from sqlalchemy import Column, String, Boolean, Integer, DateTime
-from loguru import logger as devices_logger
+"""ORM model for an IoT device."""
+
+from __future__ import annotations
+
+from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text
+from sqlalchemy.sql import func
+
 from DataBase.core.db_connection import Base
+from DataBase.models.users_model import utcnow
 
 
 class Devices(Base):
-    __tablename__ = 'Devices'
+    """A device registered by a user."""
+
+    __tablename__ = "Devices"
 
     device_id = Column(Integer, autoincrement=True, primary_key=True)
-    title = Column(String)
-    description = Column(String)
-    address = Column(String, unique=False, nullable=False)
-    active = Column(Boolean, default=False)
-    create_time = Column(DateTime, unique=False, nullable=False)
+    title = Column(String(120), nullable=False)
+    description = Column(Text, nullable=False, default="", server_default="")
+    address = Column(String(255), nullable=False, index=True)
+    active = Column(Boolean, nullable=False, default=False, server_default="false")
+    create_time = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
 
-    def __repr__(self):
-        try:
-            return f'Devices(device_id={self.device_id}, title={self.title}, description={self.description}, address={self.address}, active={self.active}, create_time={self.create_time})'
-        except Exception as e:
-            devices_logger.error(f'Error from returning of string format Devices model', exc_info=True)
+    def __repr__(self) -> str:
+        return f"Devices(device_id={self.device_id}, title={self.title!r}, active={self.active})"
+
+
+__all__ = ["Devices"]

@@ -1,72 +1,115 @@
-from typing import Optional, Type
-import datetime
+"""Persistence layer for devices."""
 
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+
+from log.config import logger
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from loguru import logger as devices_logger
 
-from DataBase.models import Devices
+from DataBase.models import Devices, utcnow
+
+# Columns a client is allowed to change through DeviceUpdate.
+MUTABLE_DEVICE_FIELDS = frozenset({"title", "description", "address", "active"})
 
 
 class DevicesRepo:
-    def __init__(self, db: Session):
+    """CRUD operations for :class:`Devices`."""
+
+    def __init__(self, db: Session) -> None:
         self.db = db
 
-    def create_device(self, title: str, description: str, address: str, create_time: datetime.datetime) -> Devices:
+    def create_device(
+        self,
+        title: str,
+        address: str,
+        description: str = "",
+        create_time: datetime | None = None,
+    ) -> Devices:
+        """Insert a device and return the committed instance."""
+        device = Devices(
+            title=title,
+            description=description,
+            address=address,
+            create_time=create_time or utcnow(),
+        )
         try:
-            device = Devices(title=title, description=description, address=address, create_time=create_time)
             self.db.add(device)
             self.db.commit()
-            self.db.refresh(device)
-            devices_logger.info(f'Successful creation of a device [{repr(device)}] in the database')
-            return device
         except Exception:
             self.db.rollback()
-            devices_logger.error('Error when creating a new device in the database', exc_info=True)
+            logger.error("Failed to create device title={!r}", title, exc_info=True)
             raise
+        self.db.refresh(device)
+        logger.info("Created device device_id={}", device.device_id)
+        return device
 
-    def get_device_by_id(self, device_id: int) -> Optional[Devices] | None:
+    def get_device_by_id(self, device_id: int) -> Devices | None:
+        """Return the device or ``None``."""
         try:
-            device = self.db.query(Devices).filter(Devices.device_id == device_id).first()
-            devices_logger.info(f'Successfully retrieving the device [{repr(device)}] from the database')
-            return device
+            return self.db.execute(select(Devices).where(Devices.device_id == device_id)).scalar_one_or_none()
         except Exception:
-            devices_logger.error(f'Error when getting device [{device_id}] from DataBase', exc_info=True)
+            self.db.rollback()
+            logger.error("Failed to read device device_id={}", device_id, exc_info=True)
             raise
 
-    def get_all_devices(self) -> list[Type[Devices]] | None:
+    def get_all_devices(self, limit: int = 100, offset: int = 0) -> list[Devices]:
+        """Return one page of devices ordered by id."""
         try:
-            device = self.db.query(Devices).all()
-            devices_logger.info('Successfully retrieving list of all devices from the database')
-            return device
+            stmt = select(Devices).order_by(Devices.device_id).limit(limit).offset(offset)
+            return list(self.db.execute(stmt).scalars())
         except Exception:
-            devices_logger.error('Error when getting all devices from DataBase', exc_info=True)
+            self.db.rollback()
+            logger.error("Failed to read devices", exc_info=True)
             raise
 
-    def update_device(self, device_id: int, **new_values) -> Optional[Devices]:
+    def update_device(self, device_id: int, values: Mapping[str, Any]) -> Devices | None:
+        """Apply an allow-listed patch to a device.
+
+        Args:
+            device_id: Identifier of the device to update.
+            values: Field/value pairs; unknown keys are ignored.
+
+        Returns:
+            The updated device, or ``None`` when it does not exist.
+        """
         device = self.get_device_by_id(device_id)
-        try:
-            if device:
-                for key, value in new_values.items():
-                    if hasattr(device, key) and value is not None:
-                        setattr(device, key, value)
-                self.db.commit()
-                self.db.refresh(device)
-                devices_logger.info(f'Successfully updated device [{repr(device)}] in DataBase')
-            return device
-        except Exception:
-            self.db.rollback()
-            devices_logger.error(f'Error when updating device [{device_id}] in DataBase', exc_info=True)
-            raise
+        if device is None:
+            return None
 
-    def delete_device(self, device_id: int) -> Optional[Devices]:
-        device = self.get_device_by_id(device_id)
-        try:
-            if device:
-                self.db.delete(device)
-                self.db.commit()
-                devices_logger.info(f'Successfully deleted device [{repr(device)}] from DataBase')
+        changed = {key: value for key, value in values.items() if key in MUTABLE_DEVICE_FIELDS and value is not None}
+        if not changed:
             return device
+
+        try:
+            for key, value in changed.items():
+                setattr(device, key, value)
+            self.db.commit()
         except Exception:
             self.db.rollback()
-            devices_logger.error(f'Error when deleting device [{device_id}] from Database', exc_info=True)
+            logger.error("Failed to update device device_id={}", device_id, exc_info=True)
             raise
+        self.db.refresh(device)
+        logger.info("Updated device device_id={} fields={}", device_id, sorted(changed))
+        return device
+
+    def delete_device(self, device_id: int) -> Devices | None:
+        """Delete a device; ``None`` when it does not exist."""
+        device = self.get_device_by_id(device_id)
+        if device is None:
+            return None
+        try:
+            self.db.delete(device)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            logger.error("Failed to delete device device_id={}", device_id, exc_info=True)
+            raise
+        logger.info("Deleted device device_id={}", device_id)
+        return device
+
+
+__all__ = ["DevicesRepo"]

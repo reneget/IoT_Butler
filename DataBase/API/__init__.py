@@ -1,1 +1,5 @@
-from .routs import user_router, device_router
+"""REST API package for the DataBase service."""
+
+from .routs import device_router, user_router
+
+__all__ = ["device_router", "user_router"]

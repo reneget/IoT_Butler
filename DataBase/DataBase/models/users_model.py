@@ -1,20 +1,38 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ARRAY
-from loguru import logger as user_model_logger
+"""ORM model for a bot user."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, String
+from sqlalchemy.sql import func
+
 from DataBase.core.db_connection import Base
+from DataBase.models.types import IntList
+
+
+def utcnow() -> datetime:
+    """Timezone-aware UTC timestamp used as a Python-side default."""
+    return datetime.now(UTC)
 
 
 class Users(Base):
-    __tablename__ = 'Users'
-    id = Column(Integer, primary_key=True, autoincrement=True, nullable=False)
-    user_id = Column(Integer, unique=True, nullable=False)
-    tag = Column(String, unique=False, nullable=True)
-    devices = Column(ARRAY(Integer), unique=False, nullable=True, default=list())
-    device_counter = Column(Integer, default=0)
-    active = Column(Boolean, default=True)
-    create_time = Column(DateTime, unique=False, nullable=False)
+    """A Telegram user of the smart home bot."""
 
-    def __repr__(self):
-        try:
-            return f'Users(id={self.id}, user_id={self.user_id}, tag={self.tag}, devices={self.devices}, device_counter={self.device_counter}, create_time={self.create_time}, active={self.active})'
-        except Exception as e:
-            user_model_logger.error(f'Error from returning of string format User model', exc_info=True)
+    __tablename__ = "Users"
+
+    id = Column(Integer, primary_key=True, autoincrement=True, nullable=False)
+    # Telegram ids exceed 32 bits, so BIGINT is required.
+    user_id = Column(BigInteger, unique=True, nullable=False, index=True)
+    tag = Column(String(64), nullable=True)
+    devices = Column(IntList, nullable=False, default=list, server_default="{}")
+    device_counter = Column(Integer, nullable=False, default=0, server_default="0")
+    active = Column(Boolean, nullable=False, default=True, server_default="true")
+    create_time = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+
+    def __repr__(self) -> str:
+        # Deliberately short: repr() ends up in logs, keep personal data out.
+        return f"Users(id={self.id}, user_id={self.user_id}, active={self.active})"
+
+
+__all__ = ["Users", "utcnow"]

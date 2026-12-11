@@ -1,139 +1,99 @@
-from fastapi import APIRouter, status, HTTPException, Depends
+"""Device endpoints (synchronous handlers, see the note in ``user.py``)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from log.config import logger
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from . import pydantic_models as pd_md
+from API.routs import pydantic_models as pd_md
 from DataBase.core.db_connection import get_db
 from DataBase.repositories import DevicesRepo
-from ..utils import FunctionsAPI as Func_API
 
-from loguru import logger as device_logger
+device_router = APIRouter(prefix="/device", tags=["device"])
 
-device_router = APIRouter(
-    prefix='/device',
-    tags=['device']
+
+@device_router.post("/create/device", response_model=pd_md.Device, status_code=status.HTTP_201_CREATED)
+def create_device_api(device: pd_md.DeviceCreate, db: Session = Depends(get_db)) -> pd_md.Device:
+    """Create a device."""
+    try:
+        created = DevicesRepo(db).create_device(
+            title=device.title,
+            description=device.description,
+            address=device.address,
+        )
+    except SQLAlchemyError as exc:
+        logger.error("create_device failed", exc_info=True)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="database unavailable") from exc
+    return pd_md.Device.model_validate(created)
+
+
+@device_router.get(
+    "/get/device/{device_id}",
+    response_model=pd_md.Device,
+    responses={404: {"model": pd_md.ErrorResponse, "description": "device not found"}},
 )
-
-
-@device_router.post('/create/device')
-async def create_device_api(device: pd_md.DeviceCreate, db: Session = Depends(get_db)):
-    """
-    Api router what creating new device
-    """
+def get_device_by_id_api(device_id: int = Path(gt=0), db: Session = Depends(get_db)) -> pd_md.Device:
+    """Return one device."""
     try:
-        device_logger.info('Request to create a new device')
-        created_device = DevicesRepo(db).create_device(**device.__dict__)
-
-        if created_device is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Not unique'
-            )
-        device_logger.debug(f'{repr(created_device)}')
-        device_logger.info('New device created')
-
-        return pd_md.Device(**created_device.__dict__)
-    except HTTPException:
-        device_logger.error('An error occurred while creating the device', exc_info=True)
-        raise
-    except Exception as e:
-        device_logger.error('An error occurred while creating the device', exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
-        )
-
-
-@device_router.get('/get/device/{device_id}')
-async def get_device_by_id_api(device_id: int, db: Session = Depends(get_db)):
-    try:
-        device_logger.info(f'Request to get device: device_id={device_id}')
         device = DevicesRepo(db).get_device_by_id(device_id)
-        device_logger.info('Device received')
-        device_logger.debug(repr(device))
-
-        if device is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Device not found'
-            )
-
-        return pd_md.Device(**device.__dict__)
-    except HTTPException:
-        device_logger.error('Error getting device', exc_info=True)
-        raise
-    except Exception as e:
-        device_logger.error('Error getting device', exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
-        )
+    except SQLAlchemyError as exc:
+        logger.error("get_device failed device_id={}", device_id, exc_info=True)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="database unavailable") from exc
+    if device is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="device not found")
+    return pd_md.Device.model_validate(device)
 
 
-@device_router.get('/get/all/devices')
-async def get_all_devices_api(db: Session = Depends(get_db)):
+@device_router.get("/get/all/devices", response_model=list[pd_md.Device])
+def get_all_devices_api(
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+) -> list[pd_md.Device]:
+    """Return one page of devices."""
     try:
-        device_logger.info('Request to get all devices')
-        list_devices = DevicesRepo(db).get_all_devices()
-        device_logger.info('All devices received')
-
-        new_list = Func_API.convert_list_devices(list_devices)
-        device_logger.info('Devices converted to pydantic model')
-
-        return new_list
-    except Exception as e:
-        device_logger.error('Error getting all devices', exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
-        )
+        devices = DevicesRepo(db).get_all_devices(limit=limit, offset=offset)
+    except SQLAlchemyError as exc:
+        logger.error("get_all_devices failed", exc_info=True)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="database unavailable") from exc
+    return [pd_md.Device.model_validate(item) for item in devices]
 
 
-@device_router.put('/update/device/{device_id}')
-async def update_device_api(device_id: int, device: pd_md.DeviceUpdate, db: Session = Depends(get_db)):
+@device_router.put(
+    "/update/device/{device_id}",
+    response_model=pd_md.Device,
+    responses={404: {"model": pd_md.ErrorResponse, "description": "device not found"}},
+)
+def update_device_api(
+    device: pd_md.DeviceUpdate,
+    device_id: int = Path(gt=0),
+    db: Session = Depends(get_db),
+) -> pd_md.Device:
+    """Apply a partial update."""
     try:
-        device_logger.info(f'Device update request: device_id={device_id}')
-        new_device = DevicesRepo(db).update_device(device_id, **device.__dict__)
-        device_logger.info('Device updated')
-
-        if new_device is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Device not found'
-            )
-
-        return pd_md.Device(**new_device.__dict__)
-    except HTTPException:
-        device_logger.error('Error updating device', exc_info=True)
-        raise
-    except Exception as e:
-        device_logger.error('Error updating device', exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
-        )
+        updated = DevicesRepo(db).update_device(device_id, device.model_dump(exclude_unset=True))
+    except SQLAlchemyError as exc:
+        logger.error("update_device failed device_id={}", device_id, exc_info=True)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="database unavailable") from exc
+    if updated is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="device not found")
+    return pd_md.Device.model_validate(updated)
 
 
-@device_router.delete('/delete/device/{device_id}')
-async def delete_device_api(device_id: int, db: Session = Depends(get_db)):
+@device_router.delete(
+    "/delete/device/{device_id}",
+    response_model=pd_md.Device,
+    responses={404: {"model": pd_md.ErrorResponse, "description": "device not found"}},
+)
+def delete_device_api(device_id: int = Path(gt=0), db: Session = Depends(get_db)) -> pd_md.Device:
+    """Delete a device."""
     try:
-        device_logger.info(f'Request to delete device: device_id={device_id}')
-        device = DevicesRepo(db).delete_device(device_id)
-        device_logger.info('device deleted')
-
-        if device is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Device not found'
-            )
-        return pd_md.Device(**device.__dict__)
-    except HTTPException:
-        device_logger.error('Error deleting device', exc_info=True)
-        raise
-    except Exception as e:
-        device_logger.error('Error deleting device', exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
-        )
-
-
+        deleted = DevicesRepo(db).delete_device(device_id)
+    except SQLAlchemyError as exc:
+        logger.error("delete_device failed device_id={}", device_id, exc_info=True)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="database unavailable") from exc
+    if deleted is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="device not found")
+    return pd_md.Device.model_validate(deleted)
