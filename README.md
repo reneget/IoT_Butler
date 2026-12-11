@@ -212,7 +212,7 @@ ruff format --check .
 
 ```bash
 cd DataBase   && python -m pytest      # 42 теста, SQLite в памяти
-cd Bot        && python -m pytest      # 33 теста, фейковый API и aiogram-моки
+cd Bot        && python -m pytest      # 34 теста, фейковый API и aiogram-моки
 cd AdminPanel && python -m pytest      # 32 теста, TestClient
 ```
 
