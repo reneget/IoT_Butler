@@ -19,7 +19,9 @@ git clone https://github.com/reneget/IoT_Butler.git
 cd IoT_Butler
 
 python3.12 -m venv .venv && . .venv/bin/activate
-pip install -r DataBase/requirements.txt -r Bot/requirements.txt -r AdminPanel/requirements.txt
+pip install -r DataBase/requirements-dev.txt \
+            -r Bot/requirements.txt \
+            -r AdminPanel/requirements.txt
 pip install ruff==0.13.3 pytest==8.4.2 pytest-asyncio==1.1.0
 
 cp .env.example .env    # заполните значения, если запускаете стек
@@ -74,7 +76,10 @@ cd AdminPanel && python -m pytest
 - сетевое взаимодействие — через `httpx.MockTransport` или фейковый клиент, без
   реальных запросов;
 - `DataBase` использует SQLite в памяти, поэтому новые колонки должны оставаться
-  переносимыми (см. `DataBase/DataBase/models/types.py`).
+  переносимыми (см. `DataBase/DataBase/models/types.py`);
+- тестовые зависимости, которых нет в рантайме (например, `httpx` для
+  `TestClient`), кладите в `<сервис>/requirements-dev.txt` — CI ставит этот файл,
+  если он есть, а образ собирается только из `requirements.txt`.
 
 ## Миграции
 

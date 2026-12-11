@@ -1,0 +1,14 @@
+# Test-only dependencies for the DataBase API.
+#
+# `fastapi.testclient` is a thin wrapper over starlette's TestClient, which
+# imports httpx at module scope and aborts with "requires the httpx package to
+# be installed" when it is missing. httpx is not a runtime dependency of this
+# service (it serves HTTP, it does not call it), so it lives here rather than in
+# requirements.txt and is never added to the image.
+#
+#   pip install -r requirements-dev.txt
+#
+# pytest and pytest-asyncio are pinned by the CI workflow, which installs them
+# next to this file.
+-r requirements.txt
+httpx==0.28.1

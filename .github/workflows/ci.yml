@@ -68,9 +68,16 @@ jobs:
           cache-dependency-path: ${{ matrix.service }}/requirements.txt
 
       - name: Install dependencies
+        # requirements-dev.txt (when a service has one) pulls in the runtime
+        # list plus test-only packages such as httpx, which starlette's
+        # TestClient needs and which the image must not carry.
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r "${{ matrix.service }}/requirements.txt"
+          if [ -f "${{ matrix.service }}/requirements-dev.txt" ]; then
+            python -m pip install -r "${{ matrix.service }}/requirements-dev.txt"
+          else
+            python -m pip install -r "${{ matrix.service }}/requirements.txt"
+          fi
           python -m pip install "pytest==${PYTEST_VERSION}" "pytest-asyncio==${PYTEST_ASYNCIO_VERSION}"
 
       - name: Run tests
